@@ -1,0 +1,1912 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#1a0b2e" />
+  <title>RPG Bot Admin — Glassmorphism Console</title>
+  <link rel="icon" href="/admin/static/images/logo-icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/admin/static/css/style.css" />
+  <script defer src="/admin/static/js/alpine.min.js"></script>
+  <!-- glassmorphism marker: backdrop-filter cards -->
+</head>
+<body x-data="adminApp()" x-init="init()" x-cloak>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <div class="shell glass-shell" :class="{ 'sidebar-open': sidebarOpen }" @keydown.window="onHotkey($event)">
+
+    <!-- ================= ВЕРХНЯЯ ПАНЕЛЬ ================= -->
+    <header class="topbar">
+      <button type="button" class="btn btn-ghost btn-icon menu-btn" @click="sidebarOpen = !sidebarOpen" aria-label="Открыть меню">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+
+      <a href="/admin" class="brand" @click.prevent="go('dashboard')" aria-label="RPG Bot Admin — на дашборд">
+        <img src="/admin/static/images/logo-icon.svg" alt="" class="brand-logo" width="42" height="42" />
+        <span class="brand-text">
+          <span class="brand-name" style="display:block">RPG <span>Bot</span></span>
+          <span class="brand-sub" style="display:block">Admin Console</span>
+        </span>
+      </a>
+
+      <div class="search-wrap" @click.outside="searchOpen = false">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.2-3.2"/></svg>
+          <input x-ref="searchInput" type="search" x-model="search" @focus="searchOpen = true" @input="searchOpen = true" @keydown.escape="searchOpen = false" @keydown.enter.prevent="if (searchResults().length) pickSearch(searchResults()[0])" placeholder="Поиск: зрители, каналы, разделы, команды…" aria-label="Поиск" autocomplete="off" />
+          <kbd x-show="!search">/</kbd>
+        </div>
+        <div class="search-drop" x-show="searchOpen && search.trim().length > 0" x-cloak>
+          <template x-for="r in searchResults()" :key="r.kind + '|' + r.title">
+            <button type="button" class="search-hit" @click="pickSearch(r)">
+              <span class="hit-kind" x-text="r.kind"></span>
+              <span class="hit-body"><b x-text="r.title"></b><small x-text="r.sub"></small></span>
+            </button>
+          </template>
+          <div class="search-empty" x-show="searchResults().length === 0">Ничего не найдено</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="chip top-chip" :class="ircChipClass()" x-text="ircChipText()"></span>
+
+        <button type="button" class="btn btn-primary btn-new" @click="forceMission()" title="Принудительно запустить миссию">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Запустить миссию</span>
+        </button>
+
+        <div class="pop-anchor" @click.outside="if (popover === 'notif') popover = ''">
+          <button type="button" class="btn btn-ghost btn-icon" :class="{ 'is-active': popover === 'notif' }" @click="popover = popover === 'notif' ? '' : 'notif'" aria-label="Уведомления">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 003.4 0"/></svg>
+            <span class="dot-badge" x-show="(state.events || []).length > 0" x-text="Math.min(9, (state.events || []).length)"></span>
+          </button>
+          <div class="popover" x-show="popover === 'notif'" x-cloak>
+            <div class="pop-title"><span>Уведомления</span><span class="chip pink no-dot" x-text="(state.events || []).length + ' событий'"></span></div>
+            <div class="pop-list">
+              <div class="pop-item">
+                <span class="event-icon" :class="state.stopped ? 'tone-red' : (state.irc_status === 'connected' ? 'tone-green' : 'tone-orange')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+                </span>
+                <div class="pi-body">
+                  <b x-text="state.stopped ? 'Бот остановлен' : (state.irc_status === 'connected' ? 'Бот на связи' : 'IRC: ' + (state.irc_status || 'disconnected'))"></b>
+                  <small x-text="state.channel ? ('Канал #' + state.channel + ' · онлайн ' + (state.online ?? 0)) : 'Активный канал не выбран'"></small>
+                </div>
+              </div>
+              <template x-for="(ev, i) in (state.events || []).slice(0, 5)" :key="'pn' + i + ev.at">
+                <div class="pop-item">
+                  <span class="event-icon" :class="eventTone(ev.command)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+                  </span>
+                  <div class="pi-body"><b x-text="ev.nick + ' · !' + ev.command"></b><small x-text="ev.text"></small></div>
+                  <time class="muted" style="font-size:10.5px" x-text="fmtTime(ev.at)"></time>
+                </div>
+              </template>
+              <div class="pop-empty" x-show="!(state.events || []).length">Событий пока нет — команды из чата появятся здесь.</div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-ghost btn-icon hide-sm" @click="go('settings')" aria-label="Настройки">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </button>
+
+        <div class="pop-anchor" @click.outside="if (popover === 'account') popover = ''">
+          <button type="button" class="btn btn-ghost btn-icon" :class="{ 'is-active': popover === 'account' }" @click="popover = popover === 'account' ? '' : 'account'" aria-label="Профиль и ADMIN_TOKEN" title="Профиль и ADMIN_TOKEN">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15L19 4M18 5l3 3M15 8l2.5 2.5"/></svg>
+          </button>
+          <div class="popover" x-show="popover === 'account'" x-cloak>
+            <div class="pop-head">
+              <span class="avatar lg" :style="avatarStyle(botName)" x-text="initials(botName)"></span>
+              <div>
+                <b x-text="botName"></b>
+                <small x-text="botStatusText() + (state.channel ? ' · #' + state.channel : ' · канал не выбран')"></small>
+              </div>
+            </div>
+            <div class="pop-sep"></div>
+            <div class="field">
+              <span>ADMIN_TOKEN</span>
+              <div class="token-row">
+                <input class="input" :type="showToken ? 'text' : 'password'" x-model="token" @change="saveToken()" placeholder="Вставьте ADMIN_TOKEN (32+ символа)" autocomplete="off" spellcheck="false" aria-label="ADMIN_TOKEN" />
+                <button type="button" class="btn btn-ghost btn-icon" @click="showToken = !showToken" :title="showToken ? 'Скрыть токен' : 'Показать токен'" :aria-label="showToken ? 'Скрыть токен' : 'Показать токен'">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-block" style="margin-top:10px" @click="saveToken(true)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+              Сохранить токен
+            </button>
+            <p class="hint">Токен хранится только в этом браузере (localStorage) и отправляется в заголовке X-Admin-Token при действиях из панели.</p>
+          </div>
+          <button type="button" class="avatar-btn" style="margin-left:2px" @click="popover = popover === 'account' ? '' : 'account'" aria-label="Профиль">
+            <span class="avatar" :style="avatarStyle(botName)" x-text="initials(botName)"></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell-body">
+      <div class="sidebar-scrim" @click="sidebarOpen = false"></div>
+
+      <!-- ================= САЙДБАР ================= -->
+      <aside class="sidebar" aria-label="Навигация">
+        <div class="side-profile">
+          <span class="avatar lg" :style="avatarStyle(botName)" x-text="initials(botName)"></span>
+          <div class="sp-text">
+            <b x-text="botName"></b>
+            <span class="sp-status"><i class="status-dot" :class="botDotClass()"></i><span x-text="botStatusText()"></span></span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-icon btn-xs sp-gear" @click="go('settings')" aria-label="Настройки">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          </button>
+        </div>
+
+        <div class="nav-label">Меню</div>
+        <nav class="nav">
+          <button type="button" class="nav-item" :class="{ active: tab === 'dashboard' }" @click="go('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
+            <span>Дашборд</span>
+            <span class="nav-badge blue" x-show="(state.events || []).length > 0" x-text="Math.min(99, (state.events || []).length)"></span>
+          </button>
+          <button type="button" class="nav-item" :class="{ active: tab === 'channels' }" @click="go('channels')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M7.8 7.8a6 6 0 000 8.4M16.2 16.2a6 6 0 000-8.4M4.9 4.9a10 10 0 000 14.2M19.1 19.1a10 10 0 000-14.2"/></svg>
+            <span>Каналы</span>
+            <span class="nav-badge green" x-text="(state.channels || []).length"></span>
+          </button>
+          <button type="button" class="nav-item" :class="{ active: tab === 'missions' }" @click="go('missions')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/></svg>
+            <span>Миссии</span>
+            <span class="nav-badge orange" x-text="missionBadge()"></span>
+          </button>
+          <button type="button" class="nav-item" :class="{ active: tab === 'factions' }" @click="go('factions')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3.5V12c0 4.6-3.4 7.8-8 9-4.6-1.2-8-4.4-8-9V6.5L12 3z"/><path d="M9.2 12.2l2 2 3.6-3.8"/></svg>
+            <span>Фракции</span>
+            <span class="nav-badge purple">3</span>
+          </button>
+          <button type="button" class="nav-item" :class="{ active: tab === 'settings' }" @click="go('settings')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h4M12 12h8M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+            <span>Настройки</span>
+          </button>
+          <button type="button" class="nav-item" :class="{ active: tab === 'logs' }" @click="go('logs')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
+            <span>Логи</span>
+            <span class="nav-badge gray" x-show="logs.length > 0" x-text="logs.length"></span>
+          </button>
+        </nav>
+
+        <div class="side-status">
+          <div class="ss-row">
+            <span class="ss-label">IRC</span>
+            <span class="chip" :class="ircClass(state.irc_status)" x-text="state.irc_status || 'disconnected'"></span>
+          </div>
+          <div class="ss-channel" x-text="state.channel ? '#' + state.channel : 'канал не выбран'"></div>
+          <div class="ss-grid">
+            <div><small>Онлайн</small><b x-text="state.online ?? 0"></b></div>
+            <div><small>Бот</small><b :class="state.stopped ? 'txt-red' : 'txt-green'" x-text="state.stopped ? 'остановлен' : 'работает'"></b></div>
+          </div>
+        </div>
+        <div class="side-foot">Glassmorphism UI · Alpine.js · FastAPI</div>
+      </aside>
+
+      <!-- ================= КОНТЕНТ ================= -->
+      <main class="content" x-ref="content">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title" x-text="tabTitle()"></h1>
+            <p class="page-sub" x-text="tabSubtitle()"></p>
+          </div>
+          <div class="page-tools">
+            <span class="updated">обновлено: <b x-text="lastUpdated || '—'"></b></span>
+            <button type="button" class="btn btn-ghost btn-sm" @click="manualRefresh()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+              Обновить
+            </button>
+          </div>
+        </div>
+
+        <!-- ================= ДАШБОРД ================= -->
+        <section class="page" x-show="tab === 'dashboard'">
+
+          <!-- Карточки-уведомления -->
+          <div class="grid cols-4 notices">
+            <div class="notice purple" x-show="!dismissed.mission" @click="go('missions')">
+              <span class="notice-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/></svg>
+              </span>
+              <div class="notice-body">
+                <small>Текущая миссия</small>
+                <b x-text="state.mission?.mission_name || 'Ожидание миссии'"></b>
+                <span x-text="(state.mission?.mission_type ? state.mission.mission_type + ' · ' : '') + phaseLabel(state.mission?.phase) + ' · ' + fmtSec(missionSecondsLeft())"></span>
+              </div>
+              <button type="button" class="notice-x" @click.stop="dismissed.mission = true" aria-label="Скрыть уведомление">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+
+            <div class="notice green" x-show="!dismissed.online">
+              <span class="notice-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+              </span>
+              <div class="notice-body">
+                <small>Онлайн в чате</small>
+                <b x-text="(state.online ?? 0) + ' ' + plural((state.online ?? 0), 'зритель', 'зрителя', 'зрителей')"></b>
+                <span>активных за последние 15 минут</span>
+              </div>
+              <button type="button" class="notice-x" @click.stop="dismissed.online = true" aria-label="Скрыть уведомление">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+
+            <div class="notice blue" x-show="!dismissed.xp" @click="leaderboardPage = 1">
+              <span class="notice-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+              </span>
+              <div class="notice-body">
+                <small>XP-топ</small>
+                <b x-text="xpLeader() ? xpLeader().nick : 'Пока пусто'"></b>
+                <span x-text="xpLeader() ? (xpLeader().title + ' · Ур. ' + xpLeader().level + ' · ' + xpLeader().xp + ' XP') : 'первый игрок появится после сообщения в чате'"></span>
+              </div>
+              <button type="button" class="notice-x" @click.stop="dismissed.xp = true" aria-label="Скрыть уведомление">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+
+            <div class="notice sunset" x-show="!dismissed.rep" @click="go('factions')">
+              <span class="notice-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M7 6H4v2a3 3 0 003 3M17 6h3v2a3 3 0 01-3 3"/></svg>
+              </span>
+              <div class="notice-body">
+                <small>Репутация</small>
+                <b x-text="totalReputation() + ' ' + pluralWins(totalReputation())"></b>
+                <span x-text="repSummary()"></span>
+              </div>
+              <button type="button" class="notice-x" @click.stop="dismissed.rep = true" aria-label="Скрыть уведомление">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-xs notices-back" x-show="allNoticesDismissed()" @click="dismissed = {}">Вернуть карточки-уведомления</button>
+
+          <div class="dash-row">
+            <!-- Итоговый отчёт с круговыми прогрессами -->
+            <div class="card span-7">
+              <div class="card-head wrap">
+                <div class="card-title">
+                  <span class="title-ico ico-amber">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.2 15.9A10 10 0 118.1 2.8"/><path d="M22 12A10 10 0 0012 2v10z"/></svg>
+                  </span>
+                  <div>
+                    <h2>Итоговый отчёт</h2>
+                    <p>Ключевые метрики фракций и зрителей</p>
+                  </div>
+                </div>
+                <div class="seg" role="tablist" aria-label="Период отчёта">
+                  <button type="button" :class="{ active: reportMode === 'stream' }" @click="reportMode = 'stream'">За стрим</button>
+                  <button type="button" :class="{ active: reportMode === 'alltime' }" @click="reportMode = 'alltime'">Всё время</button>
+                </div>
+              </div>
+
+              <div class="rings">
+                <div class="ring-item">
+                  <div class="ring-title">Импакт фракций</div>
+                  <div class="ring-sub" x-text="ringImpact().sub"></div>
+                  <div class="ring-wrap">
+                    <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="ring-purple" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a855f7"/><stop offset="100%" stop-color="#ec4899"/></linearGradient>
+                      </defs>
+                      <circle class="ring-track" cx="60" cy="60" r="50"/>
+                      <circle class="ring-val" cx="60" cy="60" r="50" stroke="url(#ring-purple)" :stroke-dasharray="circ" :stroke-dashoffset="ringOffset(ringImpact().pct)"/>
+                    </svg>
+                    <div class="ring-center"><span x-text="Math.round(ringImpact().pct) + '%'"></span></div>
+                  </div>
+                </div>
+
+                <div class="ring-item">
+                  <div class="ring-title">Разведзапас</div>
+                  <div class="ring-sub" x-text="ringIntel().sub"></div>
+                  <div class="ring-wrap">
+                    <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="ring-green" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#3b82f6"/></linearGradient>
+                      </defs>
+                      <circle class="ring-track" cx="60" cy="60" r="50"/>
+                      <circle class="ring-val" cx="60" cy="60" r="50" stroke="url(#ring-green)" :stroke-dasharray="circ" :stroke-dashoffset="ringOffset(ringIntel().pct)"/>
+                    </svg>
+                    <div class="ring-center"><span x-text="Math.round(ringIntel().pct) + '%'"></span></div>
+                  </div>
+                </div>
+
+                <div class="ring-item">
+                  <div class="ring-title">XP-топ</div>
+                  <div class="ring-sub" x-text="ringXp().sub"></div>
+                  <div class="ring-wrap">
+                    <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="ring-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#8b5cf6"/></linearGradient>
+                      </defs>
+                      <circle class="ring-track" cx="60" cy="60" r="50"/>
+                      <circle class="ring-val" cx="60" cy="60" r="50" stroke="url(#ring-blue)" :stroke-dasharray="circ" :stroke-dashoffset="ringOffset(ringXp().pct)"/>
+                    </svg>
+                    <div class="ring-center"><span x-text="Math.round(ringXp().pct) + '%'"></span></div>
+                  </div>
+                </div>
+
+                <div class="ring-item">
+                  <div class="ring-title">Репутация</div>
+                  <div class="ring-sub" x-text="ringRep().sub"></div>
+                  <div class="ring-wrap">
+                    <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="ring-pink" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ec4899"/><stop offset="100%" stop-color="#f97316"/></linearGradient>
+                      </defs>
+                      <circle class="ring-track" cx="60" cy="60" r="50"/>
+                      <circle class="ring-val" cx="60" cy="60" r="50" stroke="url(#ring-pink)" :stroke-dasharray="circ" :stroke-dashoffset="ringOffset(ringRep().pct)"/>
+                    </svg>
+                    <div class="ring-center"><span x-text="Math.round(ringRep().pct) + '%'"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="report-foot">
+                <span class="chip purple no-dot" x-text="'Миссий завершено: ' + (state.mission_history || []).length"></span>
+                <span class="chip pink no-dot" x-text="'Побед за стрим: ' + streamWinsTotal()"></span>
+                <span class="chip blue no-dot" x-text="'Всего побед: ' + totalReputation()"></span>
+              </div>
+            </div>
+
+            <!-- Импакт по миссиям: понятная статистика по каждой миссии (без графиков) -->
+            <div class="card span-5">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="title-ico ico-violet">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+                  </span>
+                  <div>
+                    <h2>Импакт по миссиям</h2>
+                    <p x-text="impactSubtitle()"></p>
+                  </div>
+                </div>
+                <span class="chip purple no-dot" x-text="'миссий: ' + impactRows().length"></span>
+              </div>
+
+              <!-- Сводка: средний импакт и число побед каждой фракции за показанные миссии -->
+              <div class="impact-summary" x-show="impactSummary().length > 0">
+                <template x-for="f in impactSummary()" :key="'is-' + f.id">
+                  <div class="impact-sum" :class="'is-' + f.id">
+                    <span class="avatar sm" :style="factionStyle(f.id)" x-text="f.id"></span>
+                    <div class="is-body">
+                      <b x-text="f.name"></b>
+                      <small x-text="'побед: ' + f.wins + ' из ' + impactRows().length"></small>
+                    </div>
+                    <span class="is-val"><b x-text="f.avg + '%'"></b><small>ср. импакт</small></span>
+                  </div>
+                </template>
+              </div>
+
+              <!-- Список миссий: для каждой — три полосы фракций, лидер подсвечен -->
+              <div class="impact-list" x-show="impactRows().length > 0">
+                <template x-for="m in impactRows()" :key="'imp-' + m.id">
+                  <div class="impact-row">
+                    <div class="impact-head">
+                      <b x-text="m.title"></b>
+                      <span class="chip no-dot" :class="m.winner ? ('win-' + m.winner) : 'muted'" x-text="m.winnerLabel"></span>
+                    </div>
+                    <div class="impact-bars">
+                      <template x-for="f in m.bars" :key="'ib-' + m.id + '-' + f.id">
+                        <div class="impact-bar" :class="{ leader: f.leader }">
+                          <span class="ib-name" x-text="f.label"></span>
+                          <div class="meter"><i :class="'fill-' + f.id" :style="'width:' + f.value + '%'"></i></div>
+                          <b class="ib-val" x-text="f.value + '%'"></b>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
+              <div class="empty-box" x-show="impactRows().length === 0">
+                <span class="empty-ico">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+                </span>
+                <b>Завершённых миссий пока нет</b>
+                <small>Статистика появится после первой миссии — запустите её кнопкой «Запустить миссию».</small>
+              </div>
+
+              <p class="hint impact-hint" x-show="impactRows().length > 0">Импакт — итоговый счёт фракции за миссию (0–100). Лидер миссии подсвечен, победа — у фракции с наибольшим импактом.</p>
+            </div>
+          </div>
+
+          <div class="dash-row">
+            <!-- Топ-5 зрителей -->
+            <div class="card span-7">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="title-ico ico-blue">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+                  </span>
+                  <div>
+                    <h2>Топ-5 зрителей</h2>
+                    <p x-text="leaderboardPage === 1 ? 'Лидеры по XP за всё время' : 'Лидеры по титулам, миссиям и победам'"></p>
+                  </div>
+                </div>
+                <span class="chip info no-dot" x-text="leaderboardPage === 1 ? 'XP-рейтинг' : 'Титулы'"></span>
+              </div>
+
+              <div class="table-wrap">
+                <table class="tbl" x-show="leaderboardPage === 1">
+                  <thead>
+                    <tr><th>#</th><th>Зритель</th><th>Титул</th><th>Ур.</th><th>XP</th><th>Статус</th></tr>
+                  </thead>
+                  <tbody>
+                    <template x-for="(p, i) in (state.xp_top || [])" :key="'xp-' + p.nick">
+                      <tr>
+                        <td class="rank" x-text="i + 1"></td>
+                        <td>
+                          <div class="player">
+                            <span class="avatar sm" :style="avatarStyle(p.nick)" x-text="initials(p.nick)"></span>
+                            <b x-text="p.nick"></b>
+                          </div>
+                        </td>
+                        <td><span class="title-pill" x-text="p.title"></span></td>
+                        <td x-text="p.level"></td>
+                        <td><b class="xp-val" x-text="p.xp"></b></td>
+                        <td><span class="chip" :class="playerStatus(p, i).cls" x-text="playerStatus(p, i).label"></span></td>
+                      </tr>
+                    </template>
+                    <tr x-show="!(state.xp_top || []).length">
+                      <td colspan="6"><div class="table-empty">Зрителей пока нет — напишите что-нибудь в чат или симулируйте сообщение в разделе «Миссии».</div></td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table class="tbl" x-show="leaderboardPage === 2">
+                  <thead>
+                    <tr><th>#</th><th>Зритель</th><th>Титул</th><th>XP</th><th>Миссии</th><th>Победы</th><th>Статус</th></tr>
+                  </thead>
+                  <tbody>
+                    <template x-for="(p, i) in (state.top_players || [])" :key="'tp-' + p.nick">
+                      <tr>
+                        <td class="rank" x-text="i + 1"></td>
+                        <td>
+                          <div class="player">
+                            <span class="avatar sm" :style="avatarStyle(p.nick)" x-text="initials(p.nick)"></span>
+                            <b x-text="p.nick"></b>
+                          </div>
+                        </td>
+                        <td><span class="title-pill" x-text="p.title"></span></td>
+                        <td><b class="xp-val" x-text="p.xp"></b></td>
+                        <td x-text="p.missions_participated"></td>
+                        <td x-text="p.missions_won"></td>
+                        <td><span class="chip" :class="playerStatus(p, i).cls" x-text="playerStatus(p, i).label"></span></td>
+                      </tr>
+                    </template>
+                    <tr x-show="!(state.top_players || []).length">
+                      <td colspan="7"><div class="table-empty">Зрителей пока нет — рейтинг появится после первых миссий.</div></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="table-foot">
+                <span x-text="'Показано ' + (leaderboardRows().length ? '1–' + leaderboardRows().length : '0') + ' из ' + leaderboardRows().length"></span>
+                <div class="pager" aria-label="Страницы рейтинга">
+                  <button type="button" class="pg-btn" :class="{ active: leaderboardPage === 1 }" @click="leaderboardPage = 1" title="XP-топ">1</button>
+                  <button type="button" class="pg-btn" :class="{ active: leaderboardPage === 2 }" @click="leaderboardPage = 2" title="Титулы">2</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Лента событий -->
+            <div class="card span-5">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="title-ico ico-pink">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+                  </span>
+                  <div>
+                    <h2>Лента событий</h2>
+                    <p>Последние 10 команд из чата</p>
+                  </div>
+                </div>
+                <span class="chip muted no-dot" x-text="(state.events || []).length + ' / 10'"></span>
+              </div>
+
+              <div class="event-list" x-show="(state.events || []).length > 0">
+                <template x-for="(ev, i) in (state.events || [])" :key="'ev' + i + ev.at">
+                  <div class="event">
+                    <span class="event-icon" :class="eventTone(ev.command)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+                    </span>
+                    <div class="event-body">
+                      <div class="event-top">
+                        <b x-text="ev.nick"></b>
+                        <span class="cmd-chip" x-text="'!' + ev.command"></span>
+                        <time x-text="fmtTime(ev.at)"></time>
+                      </div>
+                      <div class="event-text" x-text="ev.text"></div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+              <div class="empty-box" x-show="!(state.events || []).length">
+                <span class="empty-ico">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+                </span>
+                <b>Команд в чате пока не было</b>
+                <small>Здесь появятся последние 10 команд: !вступить, !атака, !стоп и другие.</small>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= КАНАЛЫ ================= -->
+        <section class="page" x-show="tab === 'channels'">
+          <div class="grid cols-3">
+            <div class="card stat-card">
+              <div class="stat-top">
+                <span class="title-ico ico-violet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/></svg>
+                </span>
+                <span class="chip" :class="ircClass(state.irc_status)" x-text="state.irc_status || 'disconnected'"></span>
+              </div>
+              <small>Активный канал</small>
+              <b class="stat-big" x-text="state.channel ? '#' + state.channel : 'не выбран'"></b>
+              <span class="stat-sub">Онлайн: <b x-text="state.online ?? 0"></b> · Бот: <b x-text="state.stopped ? 'остановлен' : 'работает'"></b></span>
+            </div>
+
+            <div class="card stat-card">
+              <div class="stat-top">
+                <span class="title-ico ico-green">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M7.8 7.8a6 6 0 000 8.4M16.2 16.2a6 6 0 000-8.4M4.9 4.9a10 10 0 000 14.2M19.1 19.1a10 10 0 000-14.2"/></svg>
+                </span>
+                <span class="chip ok no-dot" x-text="'всего: ' + (state.channels || []).length"></span>
+              </div>
+              <small>Каналов в базе</small>
+              <b class="stat-big" x-text="(state.channels || []).length"></b>
+              <span class="stat-sub">В сети: <b x-text="connectedChannels()"></b> · ожидают: <b x-text="Math.max(0, (state.channels || []).length - connectedChannels())"></b></span>
+            </div>
+
+            <div class="card stat-card">
+              <div class="stat-top">
+                <span class="title-ico ico-orange">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>
+                </span>
+              </div>
+              <small>Управление IRC</small>
+              <div class="stat-actions">
+                <button type="button" class="btn btn-warn btn-sm" @click="stopActiveChannel()" :disabled="!state.channel">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+                  Остановить канал
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" @click="activateChannel(state.channel)" :disabled="!state.channel">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                  Переподключить
+                </button>
+              </div>
+              <span class="stat-sub">Переключение выполняет оркестратор: отключает старый IRC и подключает новый. Игровое состояние сохраняется.</span>
+            </div>
+          </div>
+
+          <div class="card mt">
+            <div class="card-head wrap">
+              <div class="card-title">
+                <span class="title-ico ico-violet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M7.8 7.8a6 6 0 000 8.4M16.2 16.2a6 6 0 000-8.4M4.9 4.9a10 10 0 000 14.2M19.1 19.1a10 10 0 000-14.2"/></svg>
+                </span>
+                <div>
+                  <h2>Каналы</h2>
+                  <p>Один активный канал на экземпляр бота; остальные можно хранить и переключать</p>
+                </div>
+              </div>
+              <div class="add-form">
+                <div class="add-input">
+                  <span>#</span>
+                  <input class="input" x-model="newChannel" @keydown.enter="addChannel()" placeholder="ник канала, например anbchous" maxlength="25" aria-label="Ник нового канала" autocomplete="off" spellcheck="false" />
+                </div>
+                <button type="button" class="btn btn-primary" @click="addChannel()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  Добавить канал
+                </button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="tbl" style="min-width:760px">
+                <thead>
+                  <tr><th>Канал</th><th>Статус</th><th>Роль</th><th>Добавлен</th><th>Действия</th></tr>
+                </thead>
+                <tbody>
+                  <template x-for="ch in (state.channels || [])" :key="'ch-' + ch.name">
+                    <tr>
+                      <td>
+                        <div class="player">
+                          <span class="avatar sm" :style="avatarStyle(ch.name)" x-text="initials(ch.name)"></span>
+                          <div>
+                            <b x-text="'#' + ch.name"></b>
+                            <small class="cell-sub" x-text="ch.is_active ? 'активный канал' : 'резервный канал'"></small>
+                          </div>
+                        </div>
+                      </td>
+                      <td><span class="chip" :class="ircClass(ch.status)" x-text="ch.status || 'disconnected'"></span></td>
+                      <td><span class="chip no-dot" :class="ch.is_active ? 'purple' : 'muted'" x-text="ch.is_active ? 'активен' : 'ожидает'"></span></td>
+                      <td class="muted" x-text="fmtAdded(ch.added_at)"></td>
+                      <td>
+                        <div class="row-actions">
+                          <template x-if="!ch.is_active">
+                            <button type="button" class="btn btn-primary btn-xs" @click="activateChannel(ch.name)">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5V4.5z"/></svg>
+                              Активировать
+                            </button>
+                          </template>
+                          <template x-if="ch.is_active && ch.status !== 'connected'">
+                            <button type="button" class="btn btn-primary btn-xs" @click="activateChannel(ch.name)">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5V4.5z"/></svg>
+                              Подключить
+                            </button>
+                          </template>
+                          <template x-if="ch.is_active">
+                            <button type="button" class="btn btn-warn btn-xs" @click="stopActiveChannel()">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+                              Остановить
+                            </button>
+                          </template>
+                          <template x-if="!ch.is_active">
+                            <button type="button" class="btn btn-danger btn-xs" @click="removeChannel(ch.name)">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+                              Удалить
+                            </button>
+                          </template>
+                        </div>
+                      </td>
+                    </tr>
+                  </template>
+                  <tr x-show="!(state.channels || []).length">
+                    <td colspan="5"><div class="table-empty">Каналов пока нет. Добавьте первый канал в поле выше — например, <b>jasmeene</b> или <b>anbchous</b>.</div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="hint mt-sm">Активный канал удалить нельзя. Переключение идёт через оркестратор: бот отключается от старого IRC и подключается к новому, фракции, XP и ресурсы сохраняются в БД.</p>
+          </div>
+        </section>
+
+        <!-- ================= МИССИИ ================= -->
+        <section class="page" x-show="tab === 'missions'">
+          <div class="dash-row" style="margin-top:0">
+            <div class="card span-8">
+              <div class="card-head wrap">
+                <div class="card-title">
+                  <span class="title-ico ico-orange">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/></svg>
+                  </span>
+                  <div>
+                    <h2>Текущая миссия</h2>
+                    <p>Ход миссии, приказы фракций и таймер фазы</p>
+                  </div>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-primary btn-sm" @click="forceMission()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5V4.5z"/></svg>
+                    Запустить миссию
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="advancePhase()" title="Принудительно завершить текущее окно приказов или разрешения">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4l10 8-10 8V4z"/><path d="M19 5v14"/></svg>
+                    Завершить окно / фаза
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" @click="botStop()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+                    !стоп
+                  </button>
+                  <button type="button" class="btn btn-success btn-sm" @click="botStart()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5V4.5z"/></svg>
+                    !старт
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid cols-4 mission-tiles">
+                <div class="tile"><small>Название</small><b x-text="state.mission?.mission_name || '—'"></b></div>
+                <div class="tile"><small>Тип</small><b x-text="state.mission?.mission_type || '—'"></b></div>
+                <div class="tile"><small>Фаза</small><b><span class="chip purple no-dot" x-text="phaseLabel(state.mission?.phase)"></span></b></div>
+                <div class="tile"><small>Таймер фазы</small><b class="timer" x-text="fmtSec(missionSecondsLeft())"></b></div>
+              </div>
+
+              <div class="table-wrap mt-sm">
+                <table class="tbl">
+                  <thead>
+                    <tr><th>Фракция</th><th>Приказ</th><th>Отправили приказы</th><th>Доля приказов</th></tr>
+                  </thead>
+                  <tbody>
+                    <template x-for="f in (state.factions || [])" :key="'m-' + f.id">
+                      <tr>
+                        <td>
+                          <div class="player">
+                            <span class="avatar sm" :style="factionStyle(f.id)" x-text="f.id"></span>
+                            <div>
+                              <b x-text="f.name"></b>
+                              <small class="cell-sub" x-text="'Фракция ' + f.id"></small>
+                            </div>
+                          </div>
+                        </td>
+                        <td><span class="chip no-dot" :class="orderTone(state.mission?.orders?.[f.id])" x-text="orderLabel(state.mission?.orders?.[f.id])"></span></td>
+                        <td><b x-text="state.mission?.participants?.[f.id] ?? 0"></b> <span class="muted">зрит.</span></td>
+                        <td><div class="meter"><i :style="'width:' + orderShare(f.id) + '%'"></i></div></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+              <p class="hint mt-sm">«Завершить окно / фаза» принудительно завершает текущее окно приказов или разрешения и переводит миссию к следующему этапу.</p>
+            </div>
+
+            <div class="span-4 stack">
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">
+                    <span class="title-ico ico-green">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+                    </span>
+                    <div>
+                      <h2>Симуляция зрителя</h2>
+                      <p>Сообщение попадёт в очередь оркестратора</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="stack-sm">
+                  <label class="field"><span>Ник</span><input class="input" x-model="sim.nick" placeholder="viewer1" maxlength="32" autocomplete="off" /></label>
+                  <label class="field"><span>Текст сообщения</span><input class="input" x-model="sim.text" @keydown.enter="simulate()" placeholder="!вступить A" maxlength="200" autocomplete="off" /></label>
+                  <button type="button" class="btn btn-primary btn-block" @click="simulate()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                    Отправить в очередь
+                  </button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">
+                    <span class="title-ico ico-blue">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6V3z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>
+                    </span>
+                    <div>
+                      <h2>Разбор последней миссии</h2>
+                      <p>Детализация расчёта импакта</p>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="runBreakdown()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6V3z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>
+                    !разбор
+                  </button>
+                </div>
+                <pre class="code-block" x-text="breakdown || 'Нажмите «!разбор», чтобы показать детализацию последней миссии.'"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="title-ico ico-violet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 109-9 9 9 0 00-7.5 4"/><path d="M3 3v4h4"/><path d="M12 7v5l3 2"/></svg>
+                </span>
+                <div>
+                  <h2>История миссий</h2>
+                  <p>Последние 10 завершённых миссий</p>
+                </div>
+              </div>
+              <span class="chip purple no-dot" x-text="(state.mission_history || []).length + ' записей'"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="tbl" style="min-width:820px">
+                <thead>
+                  <tr><th>#</th><th>Миссия</th><th>Тип</th><th>Вердикт</th><th>Победитель</th><th>Импакт A / B / C</th><th>Время</th></tr>
+                </thead>
+                <tbody>
+                  <template x-for="m in (state.mission_history || [])" :key="'h' + m.id">
+                    <tr>
+                      <td class="rank" x-text="m.id"></td>
+                      <td><b x-text="m.mission_name || '—'"></b></td>
+                      <td><span class="chip muted no-dot" x-text="typeLabel(m.mission_type)"></span></td>
+                      <td x-text="m.verdict || '—'"></td>
+                      <td><span class="chip no-dot" :class="m.winner ? 'purple' : 'muted'" x-text="m.winner ? ('Фракция ' + m.winner) : '—'"></span></td>
+                      <td>
+                        <div class="impact-chips">
+                          <span class="imp a" x-text="'A ' + (m.impact?.A ?? '—')"></span>
+                          <span class="imp b" x-text="'B ' + (m.impact?.B ?? '—')"></span>
+                          <span class="imp c" x-text="'C ' + (m.impact?.C ?? '—')"></span>
+                        </div>
+                      </td>
+                      <td class="muted" x-text="fmtStamp(m.created_at)"></td>
+                    </tr>
+                  </template>
+                  <tr x-show="!(state.mission_history || []).length">
+                    <td colspan="7"><div class="table-empty">История пока пуста — завершите первую миссию.</div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= ФРАКЦИИ ================= -->
+        <section class="page" x-show="tab === 'factions'">
+          <div class="grid cols-3">
+            <template x-for="f in (state.factions || [])" :key="'fc-' + f.id">
+              <div class="card faction-card" :class="'fac-' + f.id">
+                <div class="fac-head">
+                  <span class="avatar lg round" :style="factionStyle(f.id)" x-text="f.id"></span>
+                  <div class="fac-name">
+                    <b x-text="f.name"></b>
+                    <small x-text="'Фракция ' + f.id"></small>
+                  </div>
+                  <span class="chip pink no-dot" x-text="f.status || 'нет статуса'"></span>
+                </div>
+
+                <div class="fac-res">
+                  <div><small>Руда</small><b x-text="f.resources?.ore ?? 0"></b></div>
+                  <div><small>Топливо</small><b x-text="f.resources?.fuel ?? 0"></b></div>
+                  <div><small>Печати</small><b x-text="f.resources?.seals ?? 0"></b></div>
+                  <div><small>Образцы</small><b x-text="f.resources?.samples ?? 0"></b></div>
+                </div>
+
+                <div class="fac-line">
+                  <small>Арсенал</small>
+                  <div class="arsenal" x-show="(f.arsenal || []).length > 0">
+                    <template x-for="a in (f.arsenal || [])" :key="'ars-' + f.id + '-' + a">
+                      <span class="ars-chip" x-text="a"></span>
+                    </template>
+                  </div>
+                  <span class="muted" x-show="!(f.arsenal || []).length" style="font-size:12px">пусто</span>
+                </div>
+
+                <div class="fac-stats">
+                  <div class="fs"><small>Разведзапас</small><b x-text="f.intel_reserve ?? 0"></b></div>
+                  <div class="fs"><small>Импакт стрима</small><b x-text="(f.stream_impact ?? 0) + '%'"></b></div>
+                  <div class="fs"><small>Победы стрима</small><b x-text="f.stream_wins ?? 0"></b></div>
+                  <div class="fs"><small>Репутация</small><b x-text="f.reputation ?? 0"></b></div>
+                </div>
+                <div class="meter big"><i :class="'fill-' + f.id" :style="'width:' + clampPct(f.stream_impact || 0) + '%'"></i></div>
+              </div>
+            </template>
+          </div>
+
+          <div class="grid cols-2 mt">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="title-ico ico-green">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 16l4-4 3 3 5-6"/><path d="M14 9h4v4"/></svg>
+                  </span>
+                  <div>
+                    <h2>Редактирование ресурсов</h2>
+                    <p>Значения сохраняются в БД и применяются сразу</p>
+                  </div>
+                </div>
+              </div>
+              <div class="stack-sm">
+                <label class="field">
+                  <span>Фракция</span>
+                  <select class="input" x-model="resources.faction" @change="syncResources()">
+                    <option value="A">A — Легион Порядка</option>
+                    <option value="B">B — Культ Пепла</option>
+                    <option value="C">C — Синдикат Шестерён</option>
+                  </select>
+                </label>
+                <div class="form-grid">
+                  <label class="field"><span>Руда</span><input type="number" min="0" step="1" class="input" x-model.number="resources.ore" /></label>
+                  <label class="field"><span>Топливо</span><input type="number" min="0" step="1" class="input" x-model.number="resources.fuel" /></label>
+                  <label class="field"><span>Печати</span><input type="number" min="0" step="1" class="input" x-model.number="resources.seals" /></label>
+                  <label class="field"><span>Образцы</span><input type="number" min="0" step="1" class="input" x-model.number="resources.samples" /></label>
+                </div>
+                <div class="form-actions" style="margin-top:4px">
+                  <button type="button" class="btn btn-primary" @click="saveResources()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    Сохранить ресурсы
+                  </button>
+                  <button type="button" class="btn btn-ghost" @click="syncResources()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                    Подтянуть из БД
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="title-ico ico-pink">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v5M14 11v5"/></svg>
+                  </span>
+                  <div>
+                    <h2>Сброс статуса фракции</h2>
+                    <p>Очищает временные бафы и дебафы выбранной фракции</p>
+                  </div>
+                </div>
+              </div>
+              <div class="stack-sm">
+                <label class="field">
+                  <span>Фракция</span>
+                  <select class="input" x-model="clearFaction">
+                    <option value="A">A — Легион Порядка</option>
+                    <option value="B">B — Культ Пепла</option>
+                    <option value="C">C — Синдикат Шестерён</option>
+                  </select>
+                </label>
+                <div class="form-actions" style="margin-top:4px">
+                  <button type="button" class="btn btn-danger" @click="clearStatus()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+                    Сбросить статус
+                  </button>
+                </div>
+                <p class="hint">Сброс статуса не затрагивает ресурсы, арсенал, разведзапас и репутацию фракции.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= НАСТРОЙКИ ================= -->
+        <section class="page" x-show="tab === 'settings'">
+          <div class="card">
+            <div class="card-head wrap">
+              <div class="card-title">
+                <span class="title-ico ico-violet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h4M12 12h8M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+                </span>
+                <div>
+                  <h2>Настройки игры</h2>
+                  <p>Сохраняются в БД (runtime_settings) и применяются без перезапуска бота</p>
+                </div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" @click="applyPresetQuick()" title="Применить только пресет антиспама, не трогая остальные поля">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 9-12h-6.5L13 2z"/></svg>
+                Применить пресет антиспама
+              </button>
+            </div>
+
+            <fieldset class="settings-group">
+              <legend><i style="background:#ec4899;color:#ec4899"></i>Антиспам<small>пресет задаёт порог скоринга: soft 4 · medium 3 · hard 2</small></legend>
+              <div class="settings-fields two">
+                <label class="field">
+                  <span>Пресет антиспама</span>
+                  <select class="input" x-model="settings.spam_preset" @change="onPresetChange()">
+                    <option value="soft">soft (мягкий)</option>
+                    <option value="medium">medium (средний)</option>
+                    <option value="hard">hard (жёсткий)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Порог скоринга</span>
+                  <input type="number" min="0" max="100" step="1" class="input" x-model.number="settings.spam_score_threshold" @input="settingsDirty = true" />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="settings-group">
+              <legend><i style="background:#3b82f6;color:#3b82f6"></i>Опыт зрителей</legend>
+              <div class="settings-fields">
+                <label class="field">
+                  <span>Потолок XP за стрим</span>
+                  <input type="number" min="1" step="1" class="input" x-model.number="settings.xp_stream_cap" @input="settingsDirty = true" />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="settings-group">
+              <legend><i style="background:#f97316;color:#f97316"></i>Тайминги миссии<small>в минутах</small></legend>
+              <div class="settings-fields">
+                <label class="field">
+                  <span>Анонс миссии</span>
+                  <input type="number" min="0" max="240" step="1" class="input" x-model.number="settings.announce_before_minutes" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Окно приказов</span>
+                  <input type="number" min="0" max="240" step="1" class="input" x-model.number="settings.order_window_minutes" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Разрешение</span>
+                  <input type="number" min="0" max="240" step="1" class="input" x-model.number="settings.resolution_minutes" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Результат</span>
+                  <input type="number" min="0" max="240" step="1" class="input" x-model.number="settings.result_minutes" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Межмиссие</span>
+                  <input type="number" min="0" max="240" step="1" class="input" x-model.number="settings.intermission_minutes" @input="settingsDirty = true" />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="settings-group">
+              <legend><i style="background:#8b5cf6;color:#8b5cf6"></i>Лимиты и разведка</legend>
+              <div class="settings-fields">
+                <label class="field">
+                  <span>Лимит арсенала</span>
+                  <input type="number" min="1" max="100" step="1" class="input" x-model.number="settings.arsenal_limit" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Ложный след, %</span>
+                  <input type="number" min="0" max="100" step="0.1" class="input" x-model.number="settings.false_trail_percent" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Разведзапас: потолок</span>
+                  <input type="number" min="1" max="100" step="1" class="input" x-model.number="settings.intel_reserve_cap" @input="settingsDirty = true" />
+                </label>
+                <label class="field">
+                  <span>Разведзапас: бонус, %</span>
+                  <input type="number" min="0" step="1" class="input" x-model.number="settings.intel_reserve_bonus" @input="settingsDirty = true" />
+                </label>
+              </div>
+            </fieldset>
+
+            <div class="settings-bar">
+              <button type="button" class="btn btn-primary" @click="saveSettings()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                Сохранить настройки
+              </button>
+              <button type="button" class="btn btn-ghost" @click="resetSettings()">Отменить изменения</button>
+              <span class="dirty-flag" x-show="settingsDirty">есть несохранённые изменения</span>
+              <span class="saved-flag" x-show="!settingsDirty">все изменения сохранены</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= ЛОГИ ================= -->
+        <section class="page" x-show="tab === 'logs'">
+          <div class="card">
+            <div class="card-head wrap">
+              <div class="card-title">
+                <span class="title-ico ico-blue">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
+                </span>
+                <div>
+                  <h2>Логи (bot.log)</h2>
+                  <p>Автообновление каждые 10 секунд, пока включён переключатель «авто»</p>
+                </div>
+              </div>
+              <div class="log-controls">
+                <select class="input" x-model="logLevel" @change="loadLogs()" aria-label="Фильтр по уровню">
+                  <option value="">Все уровни</option>
+                  <option value="INFO">INFO</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="ERROR">ERROR</option>
+                </select>
+                <select class="input" x-model.number="logLimit" @change="loadLogs()" aria-label="Количество строк">
+                  <option :value="100">100 строк</option>
+                  <option :value="200">200 строк</option>
+                  <option :value="500">500 строк</option>
+                </select>
+                <label class="switch" title="Автообновление каждые 10 секунд">
+                  <input type="checkbox" x-model="logsAuto" />
+                  <span class="track"></span>
+                  <span>авто</span>
+                </label>
+                <button type="button" class="btn btn-ghost btn-sm" @click="loadLogs()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                  Обновить
+                </button>
+              </div>
+            </div>
+
+            <div class="log-window" x-ref="logWindow">
+              <div class="log-empty" x-show="logs.length === 0">Логов нет (или файл bot.log ещё не создан).</div>
+              <template x-for="(line, i) in logs" :key="'log-' + i">
+                <div class="log-line" :class="logClass(line)" x-text="line"></div>
+              </template>
+            </div>
+            <div class="table-foot" style="margin-top:10px;padding-top:0;border-top:none">
+              <span x-text="'Показано строк: ' + logs.length + (logLevel ? ' · уровень ' + logLevel : ' · все уровни')"></span>
+              <span x-text="logsAuto ? 'автообновление включено (10 с)' : 'автообновление выключено'"></span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Тост статуса -->
+  <div class="toast" x-show="statusMsg" x-cloak x-transition.opacity.duration.200ms role="status" aria-live="polite" :class="{ err: statusKind === 'err' }">
+    <span class="toast-ico">
+      <svg x-show="statusKind !== 'err'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      <svg x-show="statusKind === 'err'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16.5h.01"/><circle cx="12" cy="12" r="9"/></svg>
+    </span>
+    <span style="min-width:0;word-break:break-word" x-text="statusMsg"></span>
+    <button type="button" class="toast-close" @click="statusMsg = ''" aria-label="Закрыть уведомление">✕</button>
+  </div>
+
+  <script>
+    function adminApp() {
+      const presetThresholds = { soft: 4, medium: 3, hard: 2 };
+      const avatarPalette = [
+        ['#8b5cf6', '#ec4899'],
+        ['#3b82f6', '#8b5cf6'],
+        ['#f97316', '#ec4899'],
+        ['#10b981', '#3b82f6'],
+        ['#ec4899', '#f97316'],
+        ['#6366f1', '#22d3ee'],
+      ];
+      const factionPalette = {
+        A: ['#6366f1', '#a855f7'],
+        B: ['#ec4899', '#f97316'],
+        C: ['#3b82f6', '#22d3ee'],
+      };
+      const CIRC = 2 * Math.PI * 50;
+      const SETTING_KEYS = [
+        'spam_preset', 'spam_score_threshold', 'xp_stream_cap',
+        'announce_before_minutes', 'order_window_minutes', 'resolution_minutes',
+        'result_minutes', 'intermission_minutes', 'arsenal_limit',
+        'false_trail_percent', 'intel_reserve_cap', 'intel_reserve_bonus',
+      ];
+      const OK_MESSAGES = {
+        '/admin/api/channels/add': 'Канал добавлен',
+        '/admin/api/channels/activate': 'Канал активирован — IRC переключается',
+        '/admin/api/channels/stop': 'Канал остановлен',
+        '/admin/api/channels/remove': 'Канал удалён',
+        '/admin/api/settings': 'Настройки сохранены и применены',
+        '/admin/api/mission/force': 'Миссия запущена',
+        '/admin/api/phase/advance': 'Фаза переключена',
+        '/admin/api/stop': 'Бот остановлен (!стоп)',
+        '/admin/api/start': 'Бот запущен (!старт)',
+        '/admin/api/simulate': 'Сообщение поставлено в очередь',
+        '/admin/api/faction/resources': 'Ресурсы сохранены',
+        '/admin/api/faction/clear_status': 'Статус фракции сброшен',
+        '/admin/api/mission/breakdown': 'Разбор готов',
+      };
+
+      return {
+        botName: '1horizonbot',
+        tab: 'dashboard',
+        sidebarOpen: false,
+        popover: '',
+        search: '',
+        searchOpen: false,
+        token: localStorage.getItem('admin_token') || '',
+        showToken: false,
+        state: {},
+        logs: [],
+        logLevel: '',
+        logLimit: 200,
+        logsAuto: true,
+        statusMsg: '',
+        statusKind: 'ok',
+        toastTimer: null,
+        lastUpdated: '',
+        settings: {},
+        settingsDirty: false,
+        sim: { nick: 'viewer1', text: '!вступить A' },
+        newChannel: '',
+        clearFaction: 'A',
+        resources: { faction: 'A', ore: 0, fuel: 0, seals: 0, samples: 0 },
+        breakdown: '',
+        reportMode: 'stream',
+        leaderboardPage: 1,
+        dismissed: {},
+        circ: CIRC,
+        clock: Date.now(),
+        missionAt: 0,
+        missionBase: 0,
+
+        async init() {
+          await this.refresh(true);
+          await this.loadLogs(true);
+          setInterval(() => { this.clock = Date.now(); }, 1000);
+          // Состояние — каждые 5 с; логи — реже (каждые 10 с), чтобы не упираться
+          // в анонимный лимит 30 запросов/мин (GET /admin/api/* без токена).
+          setInterval(async () => { await this.refresh(false); }, 5000);
+          setInterval(async () => {
+            if (this.logsAuto && this.tab === 'logs') await this.loadLogs(true);
+          }, 10000);
+        },
+
+        // ---------- навигация и горячие клавиши ----------
+        onHotkey(e) {
+          const tag = (e.target && e.target.tagName) || '';
+          if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+            e.preventDefault();
+            if (this.$refs.searchInput) this.$refs.searchInput.focus();
+          } else if (e.key === 'Escape') {
+            this.popover = '';
+            this.searchOpen = false;
+            this.sidebarOpen = false;
+          }
+        },
+
+        go(id) {
+          this.tab = id;
+          this.sidebarOpen = false;
+          this.popover = '';
+          this.searchOpen = false;
+          if (id === 'logs') this.loadLogs(true);
+          this.$nextTick(() => {
+            const el = this.$refs.content;
+            if (el) el.scrollTop = 0;
+          });
+        },
+
+        async manualRefresh() {
+          await this.refresh(true);
+          if (this.tab === 'logs') await this.loadLogs();
+        },
+
+        tabTitle() {
+          return {
+            dashboard: 'Дашборд',
+            channels: 'Каналы',
+            missions: 'Миссии',
+            factions: 'Фракции',
+            settings: 'Настройки',
+            logs: 'Логи',
+          }[this.tab] || 'Дашборд';
+        },
+
+        tabSubtitle() {
+          return {
+            dashboard: 'Сводка по фракциям, зрителям и событиям стрима',
+            channels: 'Управление каналами и IRC-подключением',
+            missions: 'Текущая миссия, ручной запуск и история',
+            factions: 'Ресурсы, арсенал, статус и влияние фракций',
+            settings: 'Антиспам, XP, тайминги и лимиты — применяются без перезапуска',
+            logs: 'bot.log с фильтром по уровню и автообновлением',
+          }[this.tab] || '';
+        },
+
+        // ---------- поиск по панели ----------
+        searchResults() {
+          const q = (this.search || '').trim().toLowerCase();
+          if (!q) return [];
+          const out = [];
+          const tabs = [
+            ['dashboard', 'Дашборд', 'сводка, график, рейтинг'],
+            ['channels', 'Каналы', 'список каналов и IRC'],
+            ['missions', 'Миссии', 'текущая миссия и история'],
+            ['factions', 'Фракции', 'ресурсы, арсенал, статус'],
+            ['settings', 'Настройки', 'антиспам, XP, тайминги'],
+            ['logs', 'Логи', 'bot.log и фильтр уровней'],
+          ];
+          for (const [id, label, sub] of tabs) {
+            if (label.toLowerCase().includes(q) || id.includes(q) || sub.includes(q)) {
+              out.push({ kind: 'Раздел', title: label, sub: sub, action: () => this.go(id) });
+            }
+          }
+          const seen = new Set();
+          for (const p of [...(this.state.xp_top || []), ...(this.state.top_players || [])]) {
+            const k = String(p.nick || '').toLowerCase();
+            if (!k || seen.has(k)) continue;
+            seen.add(k);
+            if (k.includes(q) || String(p.title || '').toLowerCase().includes(q)) {
+              out.push({
+                kind: 'Зритель',
+                title: p.nick,
+                sub: (p.title || '') + ' · Ур. ' + p.level + ' · ' + p.xp + ' XP',
+                action: () => {
+                  this.go('dashboard');
+                  this.leaderboardPage = (this.state.xp_top || []).some((x) => x.nick === p.nick) ? 1 : 2;
+                },
+              });
+            }
+          }
+          for (const ch of (this.state.channels || [])) {
+            if (String(ch.name || '').includes(q)) {
+              out.push({
+                kind: 'Канал',
+                title: '#' + ch.name,
+                sub: (ch.status || 'disconnected') + (ch.is_active ? ' · активный' : ' · резервный'),
+                action: () => this.go('channels'),
+              });
+            }
+          }
+          for (const ev of (this.state.events || [])) {
+            const hay = ((ev.nick || '') + ' ' + (ev.command || '') + ' ' + (ev.text || '')).toLowerCase();
+            if (hay.includes(q)) {
+              out.push({
+                kind: 'Событие',
+                title: ev.nick + ' · !' + ev.command,
+                sub: ev.text,
+                action: () => this.go('dashboard'),
+              });
+            }
+          }
+          return out.slice(0, 8);
+        },
+
+        pickSearch(r) {
+          this.search = '';
+          this.searchOpen = false;
+          if (r && typeof r.action === 'function') r.action();
+        },
+
+        // ---------- токен и сеть ----------
+        saveToken(notify = false) {
+          this.token = (this.token || '').trim();
+          localStorage.setItem('admin_token', this.token);
+          if (notify) {
+            this.popover = '';
+            this.setStatus(
+              this.token ? 'Токен сохранён — действия в панели разблокированы' : 'Токен пуст: действия с токеном будут отклонены',
+              this.token ? 'ok' : 'err'
+            );
+          }
+        },
+
+        setStatus(msg, kind = 'ok') {
+          this.statusMsg = msg;
+          this.statusKind = kind;
+          if (this.toastTimer) clearTimeout(this.toastTimer);
+          this.toastTimer = setTimeout(() => { this.statusMsg = ''; }, 4500);
+        },
+
+        getHeaders() {
+          // Токен в GET-запросах (если он сохранён) переводит лимит с anon (30/мин)
+          // на auth (120/мин) — важно при автообновлении каждые 5 секунд.
+          const t = (this.token || '').trim();
+          return t ? { 'X-Admin-Token': t } : {};
+        },
+
+        async refresh(full = false) {
+          try {
+            const r = await fetch('/admin/api/state', { cache: 'no-store', headers: this.getHeaders() });
+            if (!r.ok) {
+              if (r.status === 429) throw new Error('слишком много запросов (лимит 30/мин без токена — укажите ADMIN_TOKEN в профиле)');
+              throw new Error('HTTP ' + r.status);
+            }
+            const data = await r.json();
+            this.state = data;
+            this.missionAt = Date.now();
+            this.missionBase = Number(data.mission && data.mission.seconds_remaining ? data.mission.seconds_remaining : 0);
+            this.clock = Date.now();
+            if (!this.settingsDirty) {
+              this.settings = Object.assign({}, data.settings || data.config || {});
+            }
+            if (full) this.syncResources();
+            this.lastUpdated = new Date().toLocaleTimeString('ru-RU');
+          } catch (e) {
+            this.setStatus('Ошибка загрузки состояния: ' + e.message, 'err');
+          }
+        },
+
+        async post(url, body = {}) {
+          this.saveToken();
+          try {
+            const r = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Admin-Token': (this.token || '').trim() },
+              body: JSON.stringify(body || {}),
+            });
+            const txt = await r.text();
+            let data;
+            try { data = JSON.parse(txt); } catch (e) { data = { raw: txt }; }
+            if (!r.ok) {
+              let detail = data && data.detail !== undefined ? data.detail : ((data && data.raw) || txt);
+              if (typeof detail !== 'string') detail = JSON.stringify(detail);
+              this.setStatus('Ошибка ' + r.status + ': ' + detail, 'err');
+              return null;
+            }
+            this.setStatus(OK_MESSAGES[url] || 'Готово', 'ok');
+            await this.refresh(false);
+            return data;
+          } catch (e) {
+            this.setStatus('Сетевая ошибка: ' + e.message, 'err');
+            return null;
+          }
+        },
+
+        // ---------- форматирование и отображение ----------
+        fmtSec(s) {
+          s = Math.max(0, Math.floor(Number(s || 0)));
+          const h = Math.floor(s / 3600);
+          const m = Math.floor((s % 3600) / 60);
+          const r = s % 60;
+          if (h > 0) return h + ':' + String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+          return m + ':' + String(r).padStart(2, '0');
+        },
+
+        fmtTime(at) {
+          if (!at) return '';
+          try { return new Date(Number(at) * 1000).toLocaleTimeString('ru-RU'); } catch (e) { return ''; }
+        },
+
+        fmtAdded(ts) {
+          if (!ts) return '—';
+          try {
+            return new Date(Number(ts) * 1000).toLocaleString('ru-RU', {
+              day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+            });
+          } catch (e) { return String(ts); }
+        },
+
+        fmtStamp(v) {
+          if (v === null || v === undefined || v === '') return '—';
+          if (typeof v === 'number') return this.fmtAdded(v);
+          return String(v).replace('T', ' ').slice(0, 16);
+        },
+
+        plural(n, one, few, many) {
+          n = Math.abs(Math.floor(Number(n) || 0));
+          const m10 = n % 10;
+          const m100 = n % 100;
+          if (m10 === 1 && m100 !== 11) return one;
+          if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+          return many;
+        },
+
+        pluralWins(n) { return this.plural(n, 'победа', 'победы', 'побед'); },
+
+        clampPct(v) { return Math.max(0, Math.min(100, Number(v) || 0)); },
+
+        initials(nick) {
+          const clean = String(nick || '?').replace(/[^0-9a-zA-Zа-яА-ЯёЁ]/g, '');
+          return (clean.slice(0, 2) || '?').toUpperCase();
+        },
+
+        avatarStyle(nick) {
+          const s = String(nick || '?');
+          let h = 0;
+          for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973;
+          const pair = avatarPalette[h % avatarPalette.length];
+          return 'background: linear-gradient(135deg, ' + pair[0] + ', ' + pair[1] + ');';
+        },
+
+        factionStyle(id) {
+          const pair = factionPalette[id] || avatarPalette[0];
+          return 'background: linear-gradient(135deg, ' + pair[0] + ', ' + pair[1] + ');';
+        },
+
+        ircClass(status) {
+          if (status === 'connected') return 'ok';
+          if (status === 'error') return 'err';
+          if (status === 'reconnecting' || status === 'connecting') return 'warn';
+          return 'muted';
+        },
+
+        ircChipText() {
+          if (this.state.stopped) return 'Бот остановлен';
+          const s = this.state.irc_status || 'disconnected';
+          return s === 'connected' ? ('IRC · #' + (this.state.channel || '—')) : ('IRC · ' + s);
+        },
+
+        ircChipClass() {
+          if (this.state.stopped) return 'err';
+          const s = this.state.irc_status || 'disconnected';
+          if (s === 'connected') return 'ok';
+          if (s === 'error') return 'err';
+          if (s === 'disconnected') return 'muted';
+          return 'warn';
+        },
+
+        botDotClass() {
+          if (this.state.stopped) return 'off';
+          const s = this.state.irc_status || 'disconnected';
+          if (s === 'connected') return 'on';
+          if (s === 'connecting' || s === 'reconnecting') return 'warn';
+          return 'off';
+        },
+
+        botStatusText() {
+          if (this.state.stopped) return 'остановлен';
+          const s = this.state.irc_status || 'disconnected';
+          if (s === 'connected') return 'online';
+          if (s === 'connecting') return 'подключение…';
+          if (s === 'reconnecting') return 'переподключение…';
+          if (s === 'error') return 'ошибка IRC';
+          return 'offline';
+        },
+
+        phaseLabel(phase) {
+          return {
+            wait: 'Ожидание',
+            announce: 'Анонс',
+            order_window: 'Окно приказов',
+            resolution: 'Разрешение',
+            result: 'Результат',
+            intermission: 'Межмиссие',
+          }[phase] || '—';
+        },
+
+        typeLabel(t) {
+          return {
+            assault: 'Штурм',
+            race: 'Гонка',
+            defense: 'Оборона',
+            sabotage: 'Саботаж',
+            dilemma: 'Дилемма',
+            sacrifice: 'Жертва',
+          }[t] || (t || '—');
+        },
+
+        orderLabel(order) {
+          if (!order) return 'нет приказа';
+          return { attack: 'атака', defense: 'оборона', sabotage: 'саботаж', intel: 'разведка' }[order] || order;
+        },
+
+        orderTone(order) {
+          return { attack: 'pink', defense: 'blue', sabotage: 'orange', intel: 'purple' }[order] || 'muted';
+        },
+
+        orderShare(fid) {
+          const parts = (this.state.mission && this.state.mission.participants) || {};
+          let total = 0;
+          for (const k of Object.keys(parts)) total += Number(parts[k] || 0);
+          if (!total) return 0;
+          return Math.round((Number(parts[fid] || 0) / total) * 100);
+        },
+
+        eventTone(command) {
+          const c = String(command || '').toLowerCase();
+          if (c === 'вступить' || c === 'старт') return 'tone-green';
+          if (c === 'атака') return 'tone-pink';
+          if (c === 'оборона') return 'tone-blue';
+          if (c === 'саботаж') return 'tone-orange';
+          if (c === 'разведка' || c === 'сводка') return 'tone-purple';
+          if (c === 'стоп') return 'tone-red';
+          return 'tone-purple';
+        },
+
+        // ---------- миссия, таймер, бейджи ----------
+        missionSecondsLeft() {
+          if (!this.state.mission) return 0;
+          const elapsed = Math.max(0, (this.clock - this.missionAt) / 1000);
+          return Math.max(0, Math.floor(this.missionBase - elapsed));
+        },
+
+        missionActive() {
+          const p = this.state.mission && this.state.mission.phase;
+          return !!p && p !== 'wait';
+        },
+
+        missionBadge() {
+          if (this.missionActive()) return '1';
+          return Math.min(99, (this.state.mission_history || []).length);
+        },
+
+        allNoticesDismissed() {
+          return ['mission', 'online', 'xp', 'rep'].every((k) => !!this.dismissed[k]);
+        },
+
+        // ---------- метрики отчёта ----------
+        factions() { return this.state.factions || []; },
+
+        leaderBy(key) {
+          const fs = this.factions();
+          if (!fs.length) return null;
+          let best = fs[0];
+          for (const f of fs) {
+            if (Number(f[key] || 0) > Number(best[key] || 0)) best = f;
+          }
+          return best;
+        },
+
+        totalReputation() {
+          return this.factions().reduce((a, f) => a + Number(f.reputation || 0), 0);
+        },
+
+        streamWinsTotal() {
+          return this.factions().reduce((a, f) => a + Number(f.stream_wins || 0), 0);
+        },
+
+        repShare() {
+          const total = this.totalReputation();
+          const leader = this.leaderBy('reputation');
+          if (!leader || total <= 0) return 0;
+          return (Number(leader.reputation || 0) / total) * 100;
+        },
+
+        repSummary() {
+          const total = this.totalReputation();
+          const leader = this.leaderBy('reputation');
+          if (!leader || total <= 0) return 'побед пока нет';
+          return 'лидер: ' + leader.name + ' · ' + (leader.stream_wins ?? 0) + ' за стрим';
+        },
+
+        intelCap() {
+          const cfg = this.state.config || this.settings || {};
+          return Math.max(1, Number(cfg.intel_reserve_cap || 3));
+        },
+
+        intelTotal() {
+          return this.factions().reduce((a, f) => a + Number(f.intel_reserve || 0), 0);
+        },
+
+        intelCapTotal() {
+          return this.intelCap() * Math.max(1, this.factions().length || 3);
+        },
+
+        xpLeader() {
+          const top = this.state.xp_top || [];
+          return top.length ? top[0] : null;
+        },
+
+        ringOffset(pct) {
+          return (CIRC * (1 - this.clampPct(pct) / 100)).toFixed(2);
+        },
+
+        ringImpact() {
+          const stream = this.reportMode === 'stream';
+          const leader = this.leaderBy(stream ? 'stream_impact' : 'reputation');
+          if (stream) {
+            const v = Number((leader && leader.stream_impact) || 0);
+            return {
+              pct: this.clampPct(v),
+              sub: v > 0 ? ('лидер: ' + leader.id + ' · ' + leader.name + ' · ' + Math.round(v) + '%') : 'импакта за стрим пока нет',
+            };
+          }
+          const pct = this.repShare();
+          return {
+            pct: this.clampPct(pct),
+            sub: leader && pct > 0 ? ('лидер: ' + leader.id + ' · ' + leader.name + ' · ' + Math.round(pct) + '% побед') : 'побед пока нет',
+          };
+        },
+
+        ringIntel() {
+          const total = this.intelTotal();
+          const cap = this.intelCapTotal();
+          return {
+            pct: this.clampPct((total / cap) * 100),
+            sub: total + ' из ' + cap + ' (потолок ' + this.intelCap() + ' × 3)',
+          };
+        },
+
+        ringXp() {
+          const top = this.xpLeader();
+          if (!top) return { pct: 0, sub: 'зрителей пока нет' };
+          const within = Number(top.xp || 0) % 500;
+          return {
+            pct: this.clampPct((within / 500) * 100),
+            sub: top.nick + ' · Ур. ' + top.level + ' · ' + top.xp + ' XP',
+          };
+        },
+
+        ringRep() {
+          const leader = this.leaderBy('reputation');
+          const total = this.totalReputation();
+          const pct = this.repShare();
+          return {
+            pct: this.clampPct(pct),
+            sub: leader && total > 0
+              ? ('лидер: ' + leader.id + ' · ' + leader.name + ' · ' + leader.reputation + ' ' + this.pluralWins(leader.reputation))
+              : 'побед пока нет',
+          };
+        },
+
+        // ---------- рейтинг ----------
+        leaderboardRows() {
+          return this.leaderboardPage === 1 ? (this.state.xp_top || []) : (this.state.top_players || []);
+        },
+
+        playerStatus(p, i) {
+          const top = Number((this.state.xp_top || [])[0]?.xp || 0);
+          const xp = Number(p.xp || 0);
+          const titled = !!(p.title && p.title !== 'Новичок');
+          if (i === 0 && (xp > 0 || titled)) return { label: 'Лидер', cls: 'ok' };
+          if (top > 0 && xp >= top * 0.5) return { label: 'Активен', cls: 'ok' };
+          if (xp > 0) return { label: 'В игре', cls: 'info' };
+          return { label: 'Новичок', cls: 'muted' };
+        },
+
+        connectedChannels() {
+          return (this.state.channels || []).filter((c) => c.status === 'connected').length;
+        },
+
+        // ---------- действия ----------
+        async forceMission() {
+          await this.post('/admin/api/mission/force', {});
+        },
+
+        async advancePhase() {
+          await this.post('/admin/api/phase/advance', {});
+        },
+
+        async botStop() {
+          await this.post('/admin/api/stop', {});
+        },
+
+        async botStart() {
+          await this.post('/admin/api/start', {});
+        },
+
+        async simulate() {
+          if (!this.sim.text || !this.sim.text.trim()) {
+            this.setStatus('Введите текст сообщения для симуляции', 'err');
+            return;
+          }
+          await this.post('/admin/api/simulate', { nick: this.sim.nick || 'viewer', text: this.sim.text.trim() });
+        },
+
+        async runBreakdown() {
+          const data = await this.post('/admin/api/mission/breakdown', {});
+          if (data && typeof data.text === 'string') this.breakdown = data.text;
+        },
+
+        // ---------- каналы ----------
+        async addChannel() {
+          const name = (this.newChannel || '').trim().replace(/^#/, '').toLowerCase();
+          if (!/^[a-z0-9_]{3,25}$/.test(name)) {
+            this.setStatus('Ник канала: 3–25 символов, латиница/цифры/подчёркивание', 'err');
+            return;
+          }
+          const res = await this.post('/admin/api/channels/add', { name: name });
+          if (res) this.newChannel = '';
+        },
+
+        async activateChannel(name) {
+          if (!name) return;
+          await this.post('/admin/api/channels/activate', { name: name });
+        },
+
+        async stopActiveChannel() {
+          const name = this.state.channel || '';
+          if (!name) return;
+          await this.post('/admin/api/channels/stop', { name: name });
+        },
+
+        async removeChannel(name) {
+          if (!name) return;
+          if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+            const ok = window.confirm('Удалить резервный канал #' + name + '?');
+            if (!ok) return;
+          }
+          await this.post('/admin/api/channels/remove', { name: name });
+        },
+
+        // ---------- фракции ----------
+        syncResources() {
+          const f = (this.state.factions || []).find((x) => x.id === this.resources.faction);
+          const r = (f && f.resources) || {};
+          this.resources.ore = Number(r.ore || 0);
+          this.resources.fuel = Number(r.fuel || 0);
+          this.resources.seals = Number(r.seals || 0);
+          this.resources.samples = Number(r.samples || 0);
+        },
+
+        async saveResources() {
+          await this.post('/admin/api/faction/resources', {
+            faction: this.resources.faction,
+            ore: Math.max(0, Math.floor(Number(this.resources.ore) || 0)),
+            fuel: Math.max(0, Math.floor(Number(this.resources.fuel) || 0)),
+            seals: Math.max(0, Math.floor(Number(this.resources.seals) || 0)),
+            samples: Math.max(0, Math.floor(Number(this.resources.samples) || 0)),
+          });
+          this.syncResources();
+        },
+
+        async clearStatus() {
+          await this.post('/admin/api/faction/clear_status', { faction: this.clearFaction });
+        },
+
+        // ---------- настройки ----------
+        onPresetChange() {
+          const t = presetThresholds[this.settings.spam_preset];
+          if (t !== undefined) this.settings.spam_score_threshold = t;
+          this.settingsDirty = true;
+        },
+
+        async applyPresetQuick() {
+          // Пресет применяется целиком: и профиль, и его порог скоринга
+          // (soft 4 / medium 3 / hard 2), иначе на сервере остался бы старый порог.
+          const preset = this.settings.spam_preset || 'medium';
+          const t = presetThresholds[preset];
+          const body = { spam_preset: preset };
+          if (t !== undefined) {
+            this.settings.spam_score_threshold = t;
+            body.spam_score_threshold = t;
+          }
+          const data = await this.post('/admin/api/settings', body);
+          if (data) {
+            this.settings = Object.assign({}, data.settings || this.settings);
+            this.settingsDirty = false;
+            this.setStatus('Пресет антиспама применён', 'ok');
+          }
+        },
+
+        async saveSettings() {
+          const body = {};
+          for (const k of SETTING_KEYS) {
+            if (this.settings[k] !== undefined) body[k] = this.settings[k];
+          }
+          const data = await this.post('/admin/api/settings', body);
+          if (data) {
+            this.settings = Object.assign({}, data.settings || body);
+            this.settingsDirty = false;
+          }
+        },
+
+        async resetSettings() {
+          this.settingsDirty = false;
+          await this.refresh(true);
+          this.setStatus('Изменения настроек отменены', 'ok');
+        },
+
+        // ---------- логи ----------
+        async loadLogs(silent = false) {
+          try {
+            const q = new URLSearchParams();
+            q.set('limit', String(this.logLimit || 200));
+            if (this.logLevel) q.set('level', this.logLevel);
+            const r = await fetch('/admin/api/logs?' + q.toString(), { cache: 'no-store', headers: this.getHeaders() });
+            if (!r.ok) {
+              if (r.status === 429) throw new Error('слишком много запросов');
+              throw new Error('HTTP ' + r.status);
+            }
+            const data = await r.json();
+            const next = Array.isArray(data.lines) ? data.lines : [];
+            const changed = next.length !== this.logs.length || next[next.length - 1] !== this.logs[this.logs.length - 1];
+            this.logs = next;
+            if (changed && !silent) {
+              this.$nextTick(() => {
+                const el = this.$refs.logWindow;
+                if (el) el.scrollTop = el.scrollHeight;
+              });
+            }
+          } catch (e) {
+            if (!silent) this.setStatus('Ошибка загрузки логов: ' + e.message, 'err');
+          }
+        },
+
+        logClass(line) {
+          const s = String(line || '');
+          if (s.includes(' ERROR ')) return 'log-ERROR';
+          if (s.includes(' WARNING ')) return 'log-WARNING';
+          if (s.includes(' INFO ')) return 'log-INFO';
+          return '';
+        },
+
+        // ---------- импакт по миссиям: понятная статистика вместо графиков ----------
+        // Для каждой из последних 8 миссий — три полосы фракций (A/B/C), лидер подсвечен,
+        // победитель указан чипом. Сводка сверху — средний импакт и число побед фракции.
+        impactRows() {
+          const hist = (this.state.mission_history || []).slice(0, 8);
+          const shortName = { A: 'Легион', B: 'Культ', C: 'Синдикат' };
+          const fullName = { A: 'Легион Порядка', B: 'Культ Пепла', C: 'Синдикат Шестерён' };
+          return hist.map((m, idx) => {
+            const imp = (m && m.impact) || {};
+            const vals = { A: Number(imp.A || 0), B: Number(imp.B || 0), C: Number(imp.C || 0) };
+            const best = Math.max(vals.A, vals.B, vals.C);
+            const winner = m.winner || '';
+            const bars = ['A', 'B', 'C'].map((id) => ({
+              id: id,
+              label: id + ' · ' + shortName[id],
+              value: this.clampPct(vals[id]),
+              raw: vals[id],
+              leader: best > 0 && vals[id] === best,
+            }));
+            return {
+              id: m.id !== undefined && m.id !== null ? m.id : (idx + 1),
+              title: '#' + (m.id !== undefined && m.id !== null ? m.id : (idx + 1)) + ' · ' + (m.mission_name || 'Без названия') + (m.mission_type ? ' (' + this.typeLabel(m.mission_type) + ')' : ''),
+              winner: winner,
+              winnerLabel: winner ? ('победа: ' + (fullName[winner] || winner)) : (m.verdict || 'нет победителя'),
+              bars: bars,
+            };
+          });
+        },
+
+        impactSummary() {
+          const rows = this.impactRows();
+          if (!rows.length) return [];
+          const fallback = { A: 'Легион Порядка', B: 'Культ Пепла', C: 'Синдикат Шестерён' };
+          const list = (this.state.factions && this.state.factions.length)
+            ? this.state.factions.map((f) => ({ id: f.id, name: f.name }))
+            : ['A', 'B', 'C'].map((id) => ({ id: id, name: fallback[id] }));
+          return list.map((f) => {
+            let sum = 0, wins = 0;
+            for (const r of rows) {
+              const b = r.bars.find((x) => x.id === f.id);
+              sum += b ? b.raw : 0;
+              if (r.winner === f.id) wins += 1;
+            }
+            return { id: f.id, name: f.name, avg: Math.round(sum / rows.length), wins: wins };
+          });
+        },
+
+        impactSubtitle() {
+          const rows = this.impactRows();
+          if (!rows.length) return 'Доли фракций и победитель в завершённых миссиях';
+          return 'Последние ' + rows.length + ' ' + this.plural(rows.length, 'миссия', 'миссии', 'миссий') + ': импакт каждой фракции и победитель';
+        },
+      };
+    }
+  </script>
+</body>
+</html>

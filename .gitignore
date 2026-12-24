@@ -1,0 +1,38 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+
+# Runtime / local data
+bot_state.db
+bot_state.db-*
+*.sqlite
+*.sqlite3
+bot.log
+*.log
+snapshot.json
+balance_report.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Scratch / debug dumps
+_tmp*.txt
+_tmp*.py
+_d*.txt
+_dbg*.txt
+_recipes.txt
+balance_report.csv
