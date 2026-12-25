@@ -1,4 +1,4 @@
-"""Stage 8 (UI): Glassmorphism-панель, каналы, мониторинг, настройки, логи."""
+"""Stage 8 (UI): тёмная админ-панель (Dark Professional Dashboard), каналы, мониторинг, настройки, логи."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _make_app(channel: str = "jasmeene", seed_channels: bool = True):
     return TestClient(app), (repo, orch, switched), None
 
 
-async def scenario_admin_ui_page_is_glassmorphism(w=None) -> None:
+async def scenario_admin_ui_page_dark_dashboard_design(w=None) -> None:
     client, ctx, err = _make_app()
     if client is None:
         return
@@ -54,12 +54,11 @@ async def scenario_admin_ui_page_is_glassmorphism(w=None) -> None:
         r = client.get("/admin")
         assert r.status_code == 200, r.status_code
         html = r.text
-        # Новый Glassmorphism-дизайн: стеклянные карточки, тёмно-фиолетовый градиент,
-        # сайдбар с иконками, круговые прогрессы и понятная статистика импакта (без графиков).
-        assert "Glassmorphism" in html
+        # Новая дизайн-система Dark Professional Dashboard: графитовые поверхности,
+        # приглушённый синий акцент, индивидуальные цвета 4 фракций, без glassmorphism.
+        assert "Glassmorphism" not in html
         assert "TailAdmin" not in html
-        assert "glass" in html
-        assert "backdrop-filter" in html
+        assert "backdrop-filter" not in html
         assert "/admin/static/css/style.css" in html
         assert "/admin/static/js/alpine.min.js" in html
         assert "/admin/static/images/logo-icon.svg" in html
@@ -71,17 +70,45 @@ async def scenario_admin_ui_page_is_glassmorphism(w=None) -> None:
         assert "Импакт по миссиям" in html and "impact-list" in html and "impact-summary" in html
         assert "chart-svg" not in html and "chart().svg" not in html
         assert "Запустить миссию" in html
+        # Функциональные маркеры UI: подтверждение опасных действий, защита от
+        # повторной отправки, токен в заголовке, поиск/фильтры логов, выход из профиля.
+        assert 'role="dialog"' in html and "aria-modal" in html
+        assert "askConfirm" in html and "runConfirm" in html and "window.confirm" not in html
+        assert "isBusy" in html
+        assert "X-Admin-Token" in html
+        assert "logSearch" in html and "logCategory" in html
+        assert "clearToken" in html
+        # Данные не подменяются: интерфейс явно сообщает, что API отдаёт только топ-5,
+        # и не использует небезопасный x-html для вывода данных.
+        assert "только топ-5" in html
+        assert "x-html" not in html
+        # Четвёртая фракция и единая палитра фракций в клиентской логике/разметке.
+        assert "Секта Разлома" in html
+        assert "#5286d6" in html and "#d47c4d" in html and "#36a995" in html and "#9871d5" in html
+        # Палитра индивидуальных цветов фракций.
         css = client.get("/admin/static/css/style.css")
         assert css.status_code == 200 and len(css.text) > 1000
-        assert "linear-gradient(135deg, #1a0b2e 0%, #2d1b4e 50%, #1a0b2e 100%)" in css.text
-        assert "backdrop-filter: blur(20px)" in css.text
-        assert "rgba(255, 255, 255, 0.05)" in css.text
+        css_text = css.text.lower()
+        assert "backdrop-filter" not in css_text
+        assert "linear-gradient" not in css_text
+        assert "radial-gradient" not in css_text
+        assert "fonts.googleapis" not in css_text and "@import" not in css_text
+        for token in ("--fac-a: #5286d6", "--fac-b: #d47c4d", "--fac-c: #36a995", "--fac-d: #9871d5"):
+            assert token in css_text, token
+        assert "prefers-reduced-motion" in css_text
+        # Адаптивные брейкпоинты для off-canvas сайдбара и мобильных сеток.
+        assert "max-width: 960px" in css_text and "max-width: 760px" in css_text
+        assert "position: fixed" in css_text and "translatex(-100%)" in css_text.replace(" ", "")
         js = client.get("/admin/static/js/alpine.min.js")
         assert js.status_code == 200 and len(js.text) > 1000
         logo = client.get("/admin/static/images/logo-icon.svg")
         assert logo.status_code == 200 and "<svg" in logo.text
     finally:
         repo.close()
+
+
+# Историческое имя функции: использовалось внешними скриптами до редизайна.
+scenario_admin_ui_page_is_glassmorphism = scenario_admin_ui_page_dark_dashboard_design
 
 
 async def scenario_admin_ui_state_extended_fields(w=None) -> None:

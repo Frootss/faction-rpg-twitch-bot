@@ -1,22 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RPG Bot">
-  <defs>
-    <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#a855f7"/>
-      <stop offset="0.5" stop-color="#ec4899"/>
-      <stop offset="1" stop-color="#f97316"/>
-    </linearGradient>
-    <linearGradient id="logo-fg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.55"/>
-    </linearGradient>
-    <radialGradient id="logo-shine" cx="0.25" cy="0.15" r="0.9">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
-      <stop offset="0.6" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect x="3" y="3" width="58" height="58" rx="19" fill="url(#logo-bg)"/>
-  <rect x="3" y="3" width="58" height="58" rx="19" fill="url(#logo-shine)"/>
-  <rect x="4" y="4" width="56" height="56" rx="18" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.5"/>
-  <path d="M32 13.5 L48.5 21.5 V33.5 C48.5 42.5 41.5 49 32 52 C22.5 49 15.5 42.5 15.5 33.5 V21.5 Z" fill="none" stroke="url(#logo-fg)" stroke-width="2.8" stroke-linejoin="round"/>
-  <path d="M33.6 22 L24 34.6 H30.8 L29 44 L40 30.6 H32.8 Z" fill="url(#logo-fg)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Faction RPG Bot">
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="#1e2632"/>
+  <rect x="4" y="4" width="56" height="56" rx="13" fill="none" stroke="#36414f" stroke-width="1.5"/>
+  <path d="M32 13.5 L48.5 21.5 V33.5 C48.5 42.5 41.5 49 32 52 C22.5 49 15.5 42.5 15.5 33.5 V21.5 Z" fill="none" stroke="#8fa9d6" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M33.6 22 L24 34.6 H30.8 L29 44 L40 30.6 H32.8 Z" fill="#7da1d6"/>
 </svg>

@@ -1,4 +1,4 @@
-"""Админ-панель (Этап 8): FastAPI + Jinja2 + Glassmorphism UI (локальный CSS + Alpine.js)."""
+"""Админ-панель (Этап 8): FastAPI + Jinja2 + локальный CSS и Alpine.js (Dark Professional Dashboard)."""
 
 from __future__ import annotations
 
@@ -92,7 +92,8 @@ def create_admin_app(config: Config, repo: Repository, orch: Any) -> FastAPI:
     async def state(request: Request):
         check_rate(request, authed=is_authed(request))
         factions = []
-        for f in (Faction.A, Faction.B, Faction.C):
+        # Все фракции из доменной модели (A, B, C, D) — единый расчёт показателей.
+        for f in Faction:
             st = repo.get_faction_state(f)
             factions.append({
                 "id": f.value,

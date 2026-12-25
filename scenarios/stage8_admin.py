@@ -38,7 +38,18 @@ async def scenario_admin_state_returns_json(w=None) -> None:
         assert "factions" in data
         assert "mission" in data
         assert "top_players" in data
-        assert len(data["factions"]) == 3
+        # В игровой системе четыре фракции (A, B, C, D); API отдаёт все четыре
+        # с одинаковым набором полей.
+        factions = data["factions"]
+        assert [f["id"] for f in factions] == ["A", "B", "C", "D"]
+        expected_keys = {
+            "id", "name", "resources", "arsenal", "status",
+            "intel_reserve", "stream_impact", "stream_wins", "reputation",
+        }
+        for f in factions:
+            assert set(f.keys()) >= expected_keys, f["id"]
+            assert set(f["resources"].keys()) >= {"ore", "fuel", "seals", "samples"}, f["id"]
+        assert factions[3]["name"] == "Секта Разлома"
     finally:
         repo.close()
 
